@@ -104,7 +104,15 @@ function getProfitShares(periodLabel: string): ProfitShare[] {
     { name: "Fabiano", percent: 20 },
     { name: "Ericson", percent: 20 },
   ];
-  if (y > 2026 || (y === 2026 && m >= 6)) {
+  // Nov/2026+: Adailton cai para 2,3% e Suporte Nível 2 sai do rateio.
+  if (y > 2026 || (y === 2026 && m >= 11)) {
+    return [
+      { name: "Parceiro Adailton", percent: 2.3, isCost: true },
+      ...partnersAprilPlus,
+    ];
+  }
+  // Jun–Out/2026
+  if (y === 2026 && m >= 6) {
     return [
       { name: "Parceiro Adailton", percent: 2.5, isCost: true },
       { name: "Suporte Nível 2", percent: 2.5, isCost: true },
