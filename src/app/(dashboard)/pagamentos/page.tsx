@@ -16,6 +16,7 @@ import {
   PAYMENT_HISTORY_MONTHS,
 } from "@/lib/utils";
 import { applyWithdrawCoverage, partnerWithdrawLabel } from "@/lib/withdraw-balance";
+import { isTopAffiliateEmail } from "@/lib/top-affiliate";
 
 interface PaymentGroup {
   dateKey: string;
@@ -40,7 +41,9 @@ interface WithdrawResult {
 
 export default function PagamentosPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { affiliate, transactions, payouts, subscriptions, withdrawnDateLabels, withdrawBalance, isLoading, isInitialized } = useAppData();
+  const { user, affiliate, transactions, payouts, subscriptions, withdrawnDateLabels, withdrawBalance, isLoading, isInitialized } = useAppData();
+  // Só a Renata: um botão no card de cima. Os outros parceiros seguem com o botão da liberação.
+  const singleCardWithdraw = isTopAffiliateEmail(user?.email);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [withdrawingGroup, setWithdrawingGroup] = useState<string | null>(null);
   const [localWithdrawn, setLocalWithdrawn] = useState<Map<string, { status: string; paid_at: string | null; amount_text: string | null }>>(new Map());
@@ -159,11 +162,24 @@ export default function PagamentosPage() {
       if (res.ok && data.success) {
         setLocalWithdrawn(prev => {
           const next = new Map(prev);
+          const status = data.duplicate ? (withdrawnGroups.get(confirmGroup.dateLabel)?.status || "processing") : "processing";
           next.set(confirmGroup.dateLabel, {
-            status: data.duplicate ? (withdrawnGroups.get(confirmGroup.dateLabel)?.status || "processing") : "processing",
+            status,
             paid_at: withdrawnGroups.get(confirmGroup.dateLabel)?.paid_at ?? null,
             amount_text: formatCurrency(withdrawableCents / 100),
           });
+          // O saque do card leva o saldo inteiro. As outras liberações ainda
+          // disponíveis ficam reservadas juntas, sem repetir o valor sacado.
+          if (singleCardWithdraw) {
+            for (const group of coveredPaymentGroups) {
+              if (group.status !== "available" || group.dateLabel === confirmGroup.dateLabel) continue;
+              next.set(group.dateLabel, {
+                status,
+                paid_at: null,
+                amount_text: null,
+              });
+            }
+          }
           return next;
         });
         setWithdrawResult({
@@ -322,8 +338,14 @@ export default function PagamentosPage() {
   const totalRecebido = withdrawBalance?.recebidoCents ?? totalPaid;
 
   const showHiddenBalanceWithdraw =
+    !singleCardWithdraw &&
     !!primaryWithdrawGroup &&
     !primaryWithdrawVisible &&
+    totalAvailable > WITHDRAW_FEE_CENTS;
+
+  const showTopCardWithdraw =
+    singleCardWithdraw &&
+    !!primaryWithdrawGroup &&
     totalAvailable > WITHDRAW_FEE_CENTS;
 
   const getWithdrawableCents = (group: PaymentGroup): number => {
@@ -392,12 +414,37 @@ export default function PagamentosPage() {
               value={formatCurrency(totalRecebido / 100)}
               color="success"
             />
-            <MetricCard
-              icon={Banknote}
-              label="Disponível para saque"
-              value={formatCurrency(totalAvailable / 100)}
-              color="warning"
-            />
+            {singleCardWithdraw ? (
+              <Card>
+                <div className="flex items-start gap-3">
+                  <div className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0 bg-warning-50 text-warning-600">
+                    <Banknote className="h-4.5 w-4.5" strokeWidth={2} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-zinc-500 truncate mb-0.5">Disponível para saque</p>
+                    <p className="text-lg font-semibold text-zinc-900 tracking-tight truncate">
+                      {formatCurrency(totalAvailable / 100)}
+                    </p>
+                    {showTopCardWithdraw && primaryWithdrawGroup && (
+                      <button
+                        onClick={() => handleWithdrawClick(primaryWithdrawGroup)}
+                        disabled={withdrawingGroup === primaryWithdrawGroup.dateKey}
+                        className="mt-3 px-4 py-2 text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 rounded-full transition-colors"
+                      >
+                        {withdrawingGroup === primaryWithdrawGroup.dateKey ? "Processando..." : "Solicitar Saque"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ) : (
+              <MetricCard
+                icon={Banknote}
+                label="Disponível para saque"
+                value={formatCurrency(totalAvailable / 100)}
+                color="warning"
+              />
+            )}
             <MetricCard
               icon={Clock}
               label="Pendente"
@@ -496,7 +543,7 @@ export default function PagamentosPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        {group.status === "available" && canWithdrawFromGroup(group) && (
+                        {!singleCardWithdraw && group.status === "available" && canWithdrawFromGroup(group) && (
                           getWithdrawableCents(group) <= WITHDRAW_FEE_CENTS ? (
                             <span className="px-3 py-1 text-xs font-medium text-zinc-400 bg-zinc-100 rounded-full cursor-not-allowed" title="Valor insuficiente para cobrir a taxa de transferência">
                               Valor insuficiente
@@ -527,7 +574,7 @@ export default function PagamentosPage() {
                             Pendente
                           </span>
                         )}
-                        {group.status === "available" && withdrawnGroups.get(group.dateLabel)?.status === "failed" && (
+                        {!singleCardWithdraw && group.status === "available" && withdrawnGroups.get(group.dateLabel)?.status === "failed" && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -754,7 +801,14 @@ export default function PagamentosPage() {
                 <div className="h-px bg-zinc-200" />
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-zinc-500">Liberação</span>
-                  <span className="text-sm font-medium text-zinc-700">{confirmGroup.dateLabel}</span>
+                  <span className="text-sm font-medium text-zinc-700">
+                    {singleCardWithdraw
+                      ? coveredPaymentGroups
+                          .filter((group) => group.status === "available")
+                          .map((group) => group.dateLabel)
+                          .join(" e ")
+                      : confirmGroup.dateLabel}
+                  </span>
                 </div>
               </div>
 
