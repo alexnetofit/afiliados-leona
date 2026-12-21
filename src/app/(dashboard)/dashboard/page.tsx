@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useAppData } from "@/contexts";
 import { Header } from "@/components/layout/header";
 import { Card, Badge, MetricCard, LoadingScreen } from "@/components/ui/index";
@@ -9,29 +9,10 @@ import {
 } from "recharts";
 import { Clock, CheckCircle, Wallet, Trophy, ArrowUpRight, TrendingUp } from "lucide-react";
 import { formatCurrency, cn, formatDate } from "@/lib/utils";
-import { isTopAffiliateEmail } from "@/lib/top-affiliate";
 
 export default function DashboardPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, profile, affiliate, summary, transactions, subscriptions, isLoading, isInitialized } = useAppData();
-  const isTopAffiliate = isTopAffiliateEmail(user?.email);
-  // Top afiliados são pagos manualmente (Wise + Pix); buscamos esse total.
-  const [manualPaidCents, setManualPaidCents] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!isTopAffiliate) return;
-    let active = true;
-    fetch("/api/affiliate/manual-payments")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!active || !d?.applicable) return;
-        setManualPaidCents(d.usedBrlCents ?? 0);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isTopAffiliate]);
+  const { profile, affiliate, summary, transactions, subscriptions, isLoading, isInitialized } = useAppData();
 
   // Only show loading on first load, not on navigation
   if (isLoading && !isInitialized) {
@@ -116,16 +97,14 @@ export default function DashboardPage() {
             />
             <MetricCard
               icon={CheckCircle}
-              label={isTopAffiliate ? "Comissão acumulada" : "Saldo disponível"}
+              label="Saldo disponível"
               value={formatCurrency(availableValue)}
               color="success"
             />
             <MetricCard
               icon={Wallet}
               label="Total recebido"
-              value={formatCurrency(
-                isTopAffiliate && manualPaidCents != null ? manualPaidCents / 100 : paidValue
-              )}
+              value={formatCurrency(paidValue)}
               color="primary"
             />
             <Card hover>

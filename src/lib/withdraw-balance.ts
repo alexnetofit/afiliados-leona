@@ -40,11 +40,12 @@ export async function getWithdrawBalance(
   while (true) {
     const { data: txPage, error: txErr } = await supabaseAdmin
       .from("transactions")
-      .select("commission_amount_cents, available_at")
+      .select("id, commission_amount_cents, available_at")
       .eq("affiliate_id", affiliateId)
       .not("available_at", "is", null)
       .lte("available_at", new Date().toISOString())
       .order("available_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(txOffset, txOffset + PAGE - 1);
     if (txErr) break;
     const rows = (txPage || []) as Array<{

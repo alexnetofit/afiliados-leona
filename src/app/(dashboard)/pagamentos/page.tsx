@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useAppData } from "@/contexts";
 import { createClient } from "@/lib/supabase/client";
 import { Header } from "@/components/layout/header";
@@ -8,14 +8,13 @@ import {
   Card, Badge, MetricCard, LoadingScreen,
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell, EmptyState,
 } from "@/components/ui/index";
-import { Wallet, Clock, CheckCircle, ChevronDown, ChevronRight, Banknote, AlertCircle, X, Star } from "lucide-react";
+import { Wallet, Clock, CheckCircle, ChevronDown, ChevronRight, Banknote, AlertCircle, X } from "lucide-react";
 import {
   formatCurrency,
   cn,
   isWithinPaymentHistoryWindow,
   PAYMENT_HISTORY_MONTHS,
 } from "@/lib/utils";
-import { isTopAffiliateEmail } from "@/lib/top-affiliate";
 import { applyWithdrawCoverage, partnerWithdrawLabel } from "@/lib/withdraw-balance";
 
 interface PaymentGroup {
@@ -41,26 +40,7 @@ interface WithdrawResult {
 
 export default function PagamentosPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, affiliate, transactions, payouts, subscriptions, withdrawnDateLabels, withdrawBalance, isLoading, isInitialized } = useAppData();
-  const isTopAffiliate = isTopAffiliateEmail(user?.email);
-  // Top afiliados são pagos manualmente (Wise + Pix). Buscamos esse total pra
-  // exibir no card "Total recebido" no lugar do saque automático (sempre 0).
-  const [manualPaidCents, setManualPaidCents] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!isTopAffiliate) return;
-    let active = true;
-    fetch("/api/affiliate/manual-payments")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!active || !d?.applicable) return;
-        setManualPaidCents(d.usedBrlCents ?? 0);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isTopAffiliate]);
+  const { affiliate, transactions, payouts, subscriptions, withdrawnDateLabels, withdrawBalance, isLoading, isInitialized } = useAppData();
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [withdrawingGroup, setWithdrawingGroup] = useState<string | null>(null);
   const [localWithdrawn, setLocalWithdrawn] = useState<Map<string, { status: string; paid_at: string | null; amount_text: string | null }>>(new Map());
@@ -339,11 +319,11 @@ export default function PagamentosPage() {
   const saldoMenorQueBuckets =
     saldoRealCents + 50 < totalAvailableBuckets && totalAvailableBuckets > 0;
   const totalAvailable = Math.max(saldoRealCents, 0);
+  const totalRecebido = withdrawBalance?.recebidoCents ?? totalPaid;
 
   const showHiddenBalanceWithdraw =
     !!primaryWithdrawGroup &&
     !primaryWithdrawVisible &&
-    !isTopAffiliate &&
     totalAvailable > WITHDRAW_FEE_CENTS;
 
   const getWithdrawableCents = (group: PaymentGroup): number => {
@@ -405,32 +385,19 @@ export default function PagamentosPage() {
         <div className="max-w-[1200px] mx-auto space-y-4">
 
           {/* Metrics */}
-          <div className={cn(
-            "grid grid-cols-1 sm:grid-cols-2 gap-3",
-            isTopAffiliate ? "lg:grid-cols-4" : "lg:grid-cols-3"
-          )}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:grid-cols-3">
             <MetricCard
               icon={CheckCircle}
               label="Total recebido"
-              value={formatCurrency(
-                (isTopAffiliate && manualPaidCents != null ? manualPaidCents : totalPaid) / 100
-              )}
+              value={formatCurrency(totalRecebido / 100)}
               color="success"
             />
             <MetricCard
               icon={Banknote}
-              label={isTopAffiliate ? "Comissão acumulada" : "Disponível para saque"}
+              label="Disponível para saque"
               value={formatCurrency(totalAvailable / 100)}
               color="warning"
             />
-            {isTopAffiliate && (
-              <MetricCard
-                icon={Wallet}
-                label="Saldo disponível"
-                value={formatCurrency((totalAvailable - (manualPaidCents ?? 0)) / 100)}
-                color="primary"
-              />
-            )}
             <MetricCard
               icon={Clock}
               label="Pendente"
@@ -438,20 +405,6 @@ export default function PagamentosPage() {
               color="default"
             />
           </div>
-
-          {isTopAffiliate && (
-            <div className="rounded-xl border border-purple-200 bg-purple-50 p-4 flex gap-3">
-              <Star className="h-5 w-5 text-purple-600 flex-shrink-0 mt-0.5" />
-              <div className="text-sm text-purple-900 space-y-1">
-                <p className="font-semibold">Você é um Parceiro Top</p>
-                <p>
-                  Seus pagamentos são feitos diretamente pela nossa equipe, não é
-                  necessário solicitar saque por aqui. Os valores abaixo são apenas
-                  o histórico da sua comissão acumulada.
-                </p>
-              </div>
-            </div>
-          )}
 
           {saldoMenorQueBuckets && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex gap-3">
@@ -543,7 +496,7 @@ export default function PagamentosPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        {!isTopAffiliate && group.status === "available" && canWithdrawFromGroup(group) && (
+                        {group.status === "available" && canWithdrawFromGroup(group) && (
                           getWithdrawableCents(group) <= WITHDRAW_FEE_CENTS ? (
                             <span className="px-3 py-1 text-xs font-medium text-zinc-400 bg-zinc-100 rounded-full cursor-not-allowed" title="Valor insuficiente para cobrir a taxa de transferência">
                               Valor insuficiente
@@ -574,7 +527,7 @@ export default function PagamentosPage() {
                             Pendente
                           </span>
                         )}
-                        {!isTopAffiliate && group.status === "available" && withdrawnGroups.get(group.dateLabel)?.status === "failed" && (
+                        {group.status === "available" && withdrawnGroups.get(group.dateLabel)?.status === "failed" && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();

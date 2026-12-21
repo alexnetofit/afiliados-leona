@@ -188,6 +188,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             .select("*")
             .eq("affiliate_id", affiliateId)
             .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
             .range(from, to)
         ),
         fetchAllPaged<Transaction>((from, to) =>
@@ -196,6 +197,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             .select("*")
             .eq("affiliate_id", affiliateId)
             .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
             .range(from, to)
         ),
         supabase
